@@ -107,3 +107,52 @@ export function countPlayedGames(events: ScheduleEvent[]): number {
   }
   return played
 }
+
+/**
+ * ESPN's current season and its phase. Every team-schedule response carries it at the top level as
+ * `season`, the same whichever season was asked for: asked for 2027 on 2026-12-22, it still said
+ * `{ year: 2026, type: 4, name: "Off Season" }`. Types: 1 preseason, 2 regular season, 3 postseason,
+ * 4 off season.
+ */
+export interface SeasonPhase {
+  year: number
+  type: number
+}
+
+/** The response's `season`, or null when it's missing or not a known phase. */
+export function readSeasonPhase(season: unknown): SeasonPhase | null {
+  if (typeof season !== 'object' || season == null) return null
+  const { year, type } = season as { year?: unknown; type?: unknown }
+  if (!Number.isInteger(year) || !Number.isInteger(type)) return null
+  if ((type as number) < 1 || (type as number) > 4) return null
+  return { year: year as number, type: type as number }
+}
+
+/**
+ * The phase to record for a run, from each team's schedule response: the furthest along (latest
+ * year, then latest type), so one stale response can't hold the season back. Null if none had one.
+ */
+export function latestSeasonPhase(phases: (SeasonPhase | null)[]): SeasonPhase | null {
+  let latest: SeasonPhase | null = null
+  for (const p of phases) {
+    if (p && (latest == null || p.year > latest.year || (p.year === latest.year && p.type > latest.type))) latest = p
+  }
+  return latest
+}
+
+/**
+ * Has the regular season that "stats through" belongs to ended? True once ESPN is past it: the
+ * postseason or off season of the same year, or any phase of a later season (in January the 2026
+ * stats still say Sep 24 while ESPN may already be on 2027). The phase, not the schedule's unplayed
+ * games: from January the refresh reads next season's schedule, which is all unplayed games. ESPN's
+ * own calendar ends the 2026 regular season at 2:59 AM Eastern on Sep 25, after the Sep 24 games.
+ * Null when either side is unknown, or when ESPN is behind the stats' year (nothing to go on).
+ */
+export function regularSeasonOver(statsThrough: string | null, phase: SeasonPhase | null): boolean | null {
+  if (statsThrough == null || phase == null) return null
+  const statsYear = Number(statsThrough.slice(0, 4))
+  if (!Number.isInteger(statsYear)) return null
+  if (phase.year > statsYear) return true
+  if (phase.year < statsYear) return null
+  return phase.type >= 3
+}

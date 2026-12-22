@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { countPlayedGames, gameDate, lastCompletedGameDate, type ScheduleEvent } from './schedule'
+import {
+  countPlayedGames,
+  gameDate,
+  lastCompletedGameDate,
+  latestSeasonPhase,
+  readSeasonPhase,
+  regularSeasonOver,
+  type ScheduleEvent,
+} from './schedule'
 
 /** One schedule event, shaped like ESPN's (only the fields the counter reads). */
 const game = (name: string, completed: boolean, type = 2): ScheduleEvent => ({
@@ -132,5 +140,59 @@ describe('lastCompletedGameDate', () => {
   it('is null before any game has been completed', () => {
     expect(lastCompletedGameDate([at('2027-05-15T23:00Z', 'STATUS_SCHEDULED', false)])).toBeNull()
     expect(lastCompletedGameDate([])).toBeNull()
+  })
+})
+
+describe('readSeasonPhase', () => {
+  it("reads the response's season as ESPN sends it", () => {
+    // The 2026-12-22 response, trimmed: asked for any season, it reports the current one.
+    expect(readSeasonPhase({ year: 2026, type: 4, name: 'Off Season', displayName: '2026', half: 1 })).toEqual({
+      year: 2026,
+      type: 4,
+    })
+  })
+
+  it('is null for a missing or malformed season, or an unknown phase', () => {
+    expect(readSeasonPhase(undefined)).toBeNull()
+    expect(readSeasonPhase(null)).toBeNull()
+    expect(readSeasonPhase({ year: '2026', type: 4 })).toBeNull()
+    expect(readSeasonPhase({ year: 2026 })).toBeNull()
+    expect(readSeasonPhase({ year: 2026, type: 5 })).toBeNull()
+    expect(readSeasonPhase({ year: 2026, type: 0 })).toBeNull()
+  })
+})
+
+describe('latestSeasonPhase', () => {
+  it('takes the phase furthest along, so one stale response cannot hold the season back', () => {
+    const regular = { year: 2026, type: 2 }
+    const post = { year: 2026, type: 3 }
+    const nextPre = { year: 2027, type: 1 }
+    expect(latestSeasonPhase([regular, null, post, regular])).toEqual(post)
+    expect(latestSeasonPhase([post, nextPre])).toEqual(nextPre)
+    expect(latestSeasonPhase([null, null])).toBeNull()
+    expect(latestSeasonPhase([])).toBeNull()
+  })
+})
+
+describe('regularSeasonOver', () => {
+  it('is false during the regular season', () => {
+    expect(regularSeasonOver('2026-07-15', { year: 2026, type: 2 })).toBe(false)
+  })
+
+  it('is true in the postseason and the off season of the same year', () => {
+    expect(regularSeasonOver('2026-09-24', { year: 2026, type: 3 })).toBe(true)
+    expect(regularSeasonOver('2026-09-24', { year: 2026, type: 4 })).toBe(true)
+  })
+
+  it('is true once ESPN is on a later season, whatever its phase', () => {
+    // January to opening night: the stats still say Sep 24, 2026.
+    expect(regularSeasonOver('2026-09-24', { year: 2027, type: 1 })).toBe(true)
+    expect(regularSeasonOver('2026-09-24', { year: 2027, type: 2 })).toBe(true)
+  })
+
+  it('is null when either side is unknown, or ESPN is behind the stats', () => {
+    expect(regularSeasonOver(null, { year: 2026, type: 4 })).toBeNull()
+    expect(regularSeasonOver('2026-09-24', null)).toBeNull()
+    expect(regularSeasonOver('2027-05-20', { year: 2026, type: 4 })).toBeNull()
   })
 })

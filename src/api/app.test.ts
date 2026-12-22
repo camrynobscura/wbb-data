@@ -118,7 +118,7 @@ describe('GET /players/:id', () => {
 describe('GET /meta', () => {
   it("answers the query's result", async () => {
     await start()
-    const meta = { lastScrapedAt: '2026-09-29T11:24:05.000Z', statsThrough: '2026-09-11' }
+    const meta = { lastScrapedAt: '2026-09-29T11:24:05.000Z', statsThrough: '2026-09-11', regularSeasonOver: false }
     vi.mocked(getMeta).mockResolvedValue(meta)
     expect(await (await get('/meta')).json()).toEqual(meta)
   })

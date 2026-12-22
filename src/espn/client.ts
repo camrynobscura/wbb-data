@@ -9,7 +9,7 @@ import {
   type PlayerBio,
   type SeasonRecord,
 } from './parse'
-import { countPlayedGames, type ScheduleEvent } from './schedule'
+import { countPlayedGames, readSeasonPhase, type ScheduleEvent, type SeasonPhase } from './schedule'
 import { FIRST_WNBA_SEASON, windowStart } from '../seasons'
 
 // Honest, non-browser User-Agent (no personal contact info sent to ESPN).
@@ -208,15 +208,23 @@ export async function fetchTeamTotals(teamId: string, year: number, seasonType: 
   return { fga, fta, tov, assists, fgMade, games }
 }
 
+/** A team's schedule for a season, and ESPN's current season phase from the same response. */
+export interface Schedule {
+  /** Every event ESPN lists: regular season, the Cup final, playoffs. */
+  events: ScheduleEvent[]
+  /** ESPN's current season and phase (readSeasonPhase), whichever season was asked for. */
+  phase: SeasonPhase | null
+}
+
 /**
- * A team's schedule for a season (every event ESPN lists: regular season, the Cup final, playoffs).
- * Null when it can't be fetched. Read with ./schedule.ts: countPlayedGames, lastCompletedGameDate.
+ * A team's schedule for a season. Null when it can't be fetched. Read with ./schedule.ts:
+ * countPlayedGames, lastCompletedGameDate, latestSeasonPhase.
  */
-export async function fetchSchedule(espnTeamId: string, year: number): Promise<ScheduleEvent[] | null> {
-  const data = await fetchJsonOrNull<{ events?: ScheduleEvent[] }>(
+export async function fetchSchedule(espnTeamId: string, year: number): Promise<Schedule | null> {
+  const data = await fetchJsonOrNull<{ events?: ScheduleEvent[]; season?: unknown }>(
     `https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/teams/${encodeURIComponent(espnTeamId)}/schedule?season=${year}`,
   )
-  return data ? (data.events ?? []) : null
+  return data ? { events: data.events ?? [], phase: readSeasonPhase(data.season) } : null
 }
 
 /**
@@ -225,8 +233,8 @@ export async function fetchSchedule(espnTeamId: string, year: number): Promise<S
  * unavailable or nothing has been played yet, so the caller can fall back.
  */
 export async function fetchPlayedGames(espnTeamId: string, year: number): Promise<number | null> {
-  const events = await fetchSchedule(espnTeamId, year)
-  return events ? countPlayedGames(events) || null : null
+  const schedule = await fetchSchedule(espnTeamId, year)
+  return schedule ? countPlayedGames(schedule.events) || null : null
 }
 
 /**

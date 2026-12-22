@@ -165,20 +165,37 @@ describe('getMeta', () => {
   beforeAll(() => resetDatabase(pool))
 
   it('reports nothing before any run', async () => {
-    expect(await getMeta(pool)).toEqual({ lastScrapedAt: null, statsThrough: null })
+    expect(await getMeta(pool)).toEqual({ lastScrapedAt: null, statsThrough: null, regularSeasonOver: null })
   })
 
-  it('reports the last successful run, and the latest game date a successful run recorded', async () => {
-    await finishScrapeRun(pool, await startScrapeRun(pool), 'success', 300, undefined, '2026-09-10')
+  it('reports the last successful run, and the latest game date and season phase a successful run recorded', async () => {
+    const regular = { year: 2026, type: 2 }
+    await finishScrapeRun(pool, await startScrapeRun(pool), 'success', 300, {
+      lastGameDate: '2026-09-10',
+      seasonPhase: regular,
+    })
     const second = await startScrapeRun(pool)
-    await finishScrapeRun(pool, second, 'success', 300, undefined, null) // its schedule fetch failed
-    await finishScrapeRun(pool, await startScrapeRun(pool), 'error', 0, 'ESPN down', '2026-09-12')
+    await finishScrapeRun(pool, second, 'success', 300) // its schedules failed: no date, no phase
+    await finishScrapeRun(pool, await startScrapeRun(pool), 'error', 0, {
+      error: 'ESPN down',
+      lastGameDate: '2026-09-12',
+      seasonPhase: { year: 2026, type: 4 },
+    })
     const { rows } = await pool.query<{ finished_at: Date }>(`SELECT finished_at FROM scrape_runs WHERE id = $1`, [
       second,
     ])
     expect(await getMeta(pool)).toEqual({
       lastScrapedAt: rows[0]!.finished_at.toISOString(),
       statsThrough: '2026-09-10',
+      regularSeasonOver: false, // the phase from the first run: still the regular season
     })
+  })
+
+  it('says the regular season is over once a successful run records ESPN in the off season', async () => {
+    await finishScrapeRun(pool, await startScrapeRun(pool), 'success', 300, {
+      lastGameDate: '2026-09-24',
+      seasonPhase: { year: 2026, type: 4 },
+    })
+    expect(await getMeta(pool)).toMatchObject({ statsThrough: '2026-09-24', regularSeasonOver: true })
   })
 })

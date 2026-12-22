@@ -136,12 +136,12 @@ async function main(): Promise<void> {
       console.log(`skipped ${noSeasons.length} with no stats on ESPN: ${noSeasons.join(', ')}`)
     }
     console.log(`recovered ${recoveredSeasons} season(s) the career endpoint lacked`)
-    await finishScrapeRun(pool, runId, 'success', done, failureNote)
+    await finishScrapeRun(pool, runId, 'success', done, { error: failureNote })
     console.log(
       `✅ scrape complete: ${done} ingested, ${noSeasons.length} skipped (no stats), ${failedIds.length} failed`,
     )
   } catch (err) {
-    await finishScrapeRun(pool, runId, 'error', done, String(err))
+    await finishScrapeRun(pool, runId, 'error', done, { error: String(err) })
     throw err
   } finally {
     await pool.end()

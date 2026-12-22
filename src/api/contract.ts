@@ -130,11 +130,15 @@ export interface SeasonMissed {
  *   refresh saw on ESPN's schedules: the footer's "Stats through Sep 23, 2026". In the playoffs and the
  *   offseason it stays on the last regular-season game (playoffs aren't served). Null until a refresh has
  *   recorded one (migration 007).
+ * - `regularSeasonOver`: true once the regular season `statsThrough` belongs to has ended, by ESPN's
+ *   season phase (its postseason or off season, or a later season): the footer adds "End of regular
+ *   season" under the date. False during it; null until a refresh has recorded a phase (migration 011).
  * - `lastScrapedAt`: when the latest successful scrape finished (ISO 8601 UTC), or null if none has.
  */
 export interface Meta {
   lastScrapedAt: string | null
   statsThrough: string | null
+  regularSeasonOver: boolean | null
 }
 
 /**

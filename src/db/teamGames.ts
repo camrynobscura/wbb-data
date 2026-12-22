@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { fetchSchedule, fetchTeamGames } from '../espn/client'
-import { countPlayedGames, lastCompletedGameDate } from '../espn/schedule'
+import { countPlayedGames, lastCompletedGameDate, latestSeasonPhase, type SeasonPhase } from '../espn/schedule'
 import type { SeasonTeam } from './teams'
 
 // team_season_games (migration 008): how many regular-season games each team played in a season —
@@ -66,24 +66,29 @@ export interface CurrentRefresh {
   failed: string[]
   /** "Stats through …": the latest played regular-season game across every team's schedule. */
   lastGameDate: string | null
+  /** ESPN's current season phase, from the same responses (latestSeasonPhase). */
+  seasonPhase: SeasonPhase | null
 }
 
 /**
  * The season in progress, in the daily refresh: each team's schedule, the games it has played so far
  * (countPlayedGames: completed, not the Cup final, not a forfeit, a duplicate once). The same
  * download gives "Stats through" (lastCompletedGameDate, max over teams — one team's schedule has
- * its off days). A failed schedule keeps the team's previous row (a day stale at worst) rather than
+ * its off days), and ESPN's season phase, which says whether that season's regular season is over.
+ * A failed schedule keeps the team's previous row (a day stale at worst) rather than
  * dropping it; a team with nothing played yet gets no row (its players fall back to the season
  * total). Must run BEFORE computeLeague / computePositions, whose pools read these rows.
  */
 export async function refreshCurrentTeamGames(pool: Pool, teams: SeasonTeam[]): Promise<CurrentRefresh> {
-  const out: CurrentRefresh = { written: 0, failed: [], lastGameDate: null }
+  const out: CurrentRefresh = { written: 0, failed: [], lastGameDate: null, seasonPhase: null }
   for (const team of teams) {
-    const events = await fetchSchedule(team.espnId, team.year)
-    if (events == null) {
+    const schedule = await fetchSchedule(team.espnId, team.year)
+    if (schedule == null) {
       out.failed.push(team.espnId)
       continue
     }
+    const { events } = schedule
+    out.seasonPhase = latestSeasonPhase([out.seasonPhase, schedule.phase])
     const played = countPlayedGames(events)
     if (played > 0) {
       await upsert(pool, team, played, 'schedule')

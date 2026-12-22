@@ -125,11 +125,12 @@ async function main(): Promise<void> {
     // through …" for the footer. A failed schedule keeps that team's row from last night (non-fatal;
     // a null date just makes /meta serve the last run's); a database error fails the run.
     const teamGames = await refreshCurrentTeamGames(pool, await seasonTeams(pool, currentYear))
-    const lastGameDate = teamGames.lastGameDate
+    const { lastGameDate, seasonPhase } = teamGames
     console.log(
       `team games: ${teamGames.written} team(s) from schedules` +
         (teamGames.failed.length ? `; schedule failed for ESPN ${teamGames.failed.join(', ')}` : '') +
-        `; stats through ${lastGameDate ?? '(unknown)'}`,
+        `; stats through ${lastGameDate ?? '(unknown)'}` +
+        `; ESPN season ${seasonPhase ? `${seasonPhase.year} type ${seasonPhase.type}` : '(unknown)'}`,
     )
 
     const leagueCount = await computeLeague(pool, { year: currentYear })
@@ -165,10 +166,14 @@ async function main(): Promise<void> {
       console.error(`notification step failed (non-fatal): ${String(notifyErr)}`)
     }
 
-    await finishScrapeRun(pool, runId, 'success', done, failed ? `${failed} players failed` : undefined, lastGameDate)
+    await finishScrapeRun(pool, runId, 'success', done, {
+      error: failed ? `${failed} players failed` : undefined,
+      lastGameDate,
+      seasonPhase,
+    })
     console.log(`✅ refresh complete: ${done} players, ${skipped} skipped (no stats), ${failed} failed`)
   } catch (err) {
-    await finishScrapeRun(pool, runId, 'error', done, String(err))
+    await finishScrapeRun(pool, runId, 'error', done, { error: String(err) })
     throw err
   } finally {
     await pool.end()

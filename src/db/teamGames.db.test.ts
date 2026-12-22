@@ -61,16 +61,24 @@ describe('refreshCurrentTeamGames', () => {
     vi.mocked(fetchSchedule).mockImplementation(
       async (team) =>
         team === String(T1)
-          ? [game('2019-06-01T23:00Z'), game('2019-06-04T02:00Z')] // the second: 10 PM Eastern on June 3
+          ? {
+              events: [game('2019-06-01T23:00Z'), game('2019-06-04T02:00Z')], // the second: 10 PM Eastern on June 3
+              phase: { year: 2019, type: 2 },
+            }
           : team === String(T2)
             ? null // the fetch failed
-            : [], // nothing played yet: no row
+            : { events: [], phase: null }, // nothing played yet: no row; no phase in the response
     )
     const out = await refreshCurrentTeamGames(pool, await seasonTeams(pool, 2019))
     expect(await rows()).toEqual([
       { espn_id: String(T2), season_year: 2019, games: 5, source: 'team_stats' },
       { espn_id: String(T1), season_year: 2019, games: 2, source: 'schedule' },
     ])
-    expect(out).toEqual({ written: 1, failed: [String(T2)], lastGameDate: '2019-06-03' })
+    expect(out).toEqual({
+      written: 1,
+      failed: [String(T2)],
+      lastGameDate: '2019-06-03',
+      seasonPhase: { year: 2019, type: 2 },
+    })
   })
 })

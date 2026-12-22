@@ -10,6 +10,7 @@
 import type { Pool } from 'pg'
 import { FULL_SCHEDULE_GAMES, QUALIFYING_GAMES } from '../db/computeLeague'
 import { MIN_QUALIFIED } from '../db/computePositions'
+import { regularSeasonOver } from '../espn/schedule'
 import { currentSeason, windowStart } from '../seasons'
 import type {
   LeagueSeason,
@@ -437,22 +438,42 @@ export async function getPlayer(pool: Pool, id: string): Promise<PlayerDetail | 
 /** GET /meta — finish time of the most recent successful scrape (or null), and "stats through":
     the latest completed game date from the most recent successful run that recorded one (a run
     whose schedule fetch failed, or a full historical scrape, leaves it null — fall through to the
-    last one that knew). The date column is cast to text so it arrives as "YYYY-MM-DD", not a
-    Date at local midnight. */
+    last one that knew). ESPN's season phase falls through the same way, and with the date decides
+    `regularSeasonOver` (regularSeasonOver in src/espn/schedule.ts). The date column is cast to text
+    so it arrives as "YYYY-MM-DD", not a Date at local midnight. */
 export async function getMeta(pool: Pool): Promise<Meta> {
-  const { rows } = await pool.query<{ finished_at: Date | null; stats_through: string | null }>(
+  const { rows } = await pool.query<{
+    finished_at: Date | null
+    stats_through: string | null
+    espn_season_year: number | null
+    espn_season_type: number | null
+  }>(
     `SELECT
        (SELECT finished_at FROM scrape_runs
          WHERE status = 'success' AND finished_at IS NOT NULL
          ORDER BY finished_at DESC LIMIT 1) AS finished_at,
        (SELECT last_game_date::text FROM scrape_runs
          WHERE status = 'success' AND last_game_date IS NOT NULL
-         ORDER BY finished_at DESC LIMIT 1) AS stats_through`,
+         ORDER BY finished_at DESC LIMIT 1) AS stats_through,
+       phase.espn_season_year, phase.espn_season_type
+     FROM (SELECT 1) AS one
+     LEFT JOIN LATERAL (
+       SELECT espn_season_year, espn_season_type FROM scrape_runs
+        WHERE status = 'success' AND espn_season_year IS NOT NULL AND espn_season_type IS NOT NULL
+        ORDER BY finished_at DESC LIMIT 1
+     ) AS phase ON true`,
   )
-  const finishedAt = rows[0]?.finished_at ?? null
+  const row = rows[0]
+  const finishedAt = row?.finished_at ?? null
+  const statsThrough = row?.stats_through ?? null
+  const phase =
+    row?.espn_season_year != null && row.espn_season_type != null
+      ? { year: row.espn_season_year, type: row.espn_season_type }
+      : null
   return {
     lastScrapedAt: finishedAt ? finishedAt.toISOString() : null,
-    statsThrough: rows[0]?.stats_through ?? null,
+    statsThrough,
+    regularSeasonOver: regularSeasonOver(statsThrough, phase),
   }
 }
 
